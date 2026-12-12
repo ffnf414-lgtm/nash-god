@@ -18,6 +18,8 @@
                   ключи 0..11 — это Январь..Декабрь.
                   Фото можно заменить: добавь заметке поле
                   img:'путь/к/фото.jpg'
+    прогулка     — места и подписи в массиве WALK.events
+                  (x — клетка карты 0..39, y — строка 0..27)
   Всё в одном файле — его можно открыть двойным кликом
   или выложить на любой хостинг (например GitHub Pages).
   ============================================================
@@ -188,8 +190,8 @@ button{font-family:inherit;color:inherit}
   box-shadow:0 5px 16px rgba(0,0,0,.22);background:#eee;
 }
 .note-text{flex:1;display:flex;flex-direction:column;min-width:0}
-#noteCaption{font-family:'Marck Script','Caveat',cursive;font-size:25px;line-height:1.45;white-space:pre-wrap}
-#noteSign{margin-top:auto;padding-top:12px;font-family:'Caveat',cursive;font-size:19px;color:#8b8577;text-align:right}
+#noteCaption,#walkCap{font-family:'Marck Script','Caveat',cursive;font-size:25px;line-height:1.45;white-space:pre-wrap}
+#noteSign,#walkSign{margin-top:auto;padding-top:12px;font-family:'Caveat',cursive;font-size:19px;color:#8b8577;text-align:right}
 .note-nav{
   position:absolute;top:50%;transform:translateY(-50%);width:40px;height:40px;
   border-radius:50%;background:#fff;border:2px solid var(--ink);cursor:pointer;
@@ -215,6 +217,32 @@ button{font-family:inherit;color:inherit}
 }
 .picker-btn:hover{background:var(--yellow)}
 
+/* ---------- прогулка: 2D-карта ---------- */
+#view-walk{background:#dfeaf2;overflow:hidden}
+#walkCanvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.walk-hud{position:absolute;top:12px;left:12px;z-index:5}
+.walk-hud.right{left:auto;right:12px}
+.walk-chip{
+  font-family:'Caveat',cursive;font-size:18px;line-height:1.2;color:#6b6353;
+  background:rgba(255,255,255,.88);border:2px solid #e4dcc8;border-radius:12px;padding:3px 14px;
+}
+#walkJoy{
+  position:absolute;left:18px;bottom:18px;width:112px;height:112px;border-radius:50%;
+  background:rgba(255,255,255,.35);border:3px solid rgba(43,43,43,.35);
+  display:none;z-index:6;touch-action:none;
+}
+#walkJoy .stick{
+  position:absolute;left:50%;top:50%;width:48px;height:48px;border-radius:50%;
+  background:rgba(255,255,255,.92);border:3px solid var(--ink);transform:translate(-50%,-50%);
+}
+#walkAct{
+  position:absolute;right:20px;bottom:26px;width:64px;height:64px;border-radius:50%;
+  background:var(--yellow);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);
+  font-size:22px;display:none;z-index:6;cursor:pointer;
+}
+@media(pointer:coarse){ #walkJoy,#walkAct{display:block} }
+@media(max-width:840px){ #walkJoy,#walkAct{display:block} }
+
 /* ---------- прочее ---------- */
 #menuBtn{
   display:none;position:fixed;top:10px;left:10px;z-index:90;transition:left .25s ease;
@@ -236,6 +264,7 @@ button{font-family:inherit;color:inherit}
   .note-photo{flex:0 0 auto;width:62%;margin:0 auto}
   .note-nav.prev{left:6px}
   .note-nav.next{right:6px}
+  .walk-hud{top:58px}
 }
 </style>
 </head>
@@ -330,6 +359,7 @@ button{font-family:inherit;color:inherit}
     <div class="logo" id="logoNames">♥ наш сайт</div>
     <button class="nav-btn" data-view="home">главная</button>
     <button class="nav-btn" data-view="map">наша история</button>
+    <button class="nav-btn" data-view="walk">прогулка</button>
     <div class="nav-sep">месяцы</div>
     <div id="monthList"></div>
   </aside>
@@ -400,6 +430,15 @@ button{font-family:inherit;color:inherit}
       </div>
     </section>
 
+    <!-- ==== прогулка: 2D-карта ==== -->
+    <section id="view-walk" class="view">
+      <canvas id="walkCanvas"></canvas>
+      <div class="walk-hud"><div class="walk-chip" id="walkHint">стрелки / WASD — идти · E — посмотреть место</div></div>
+      <div class="walk-hud right"><div class="walk-chip" id="walkCount">♥ 0 / 8</div></div>
+      <div id="walkJoy"><div class="stick" id="walkStick"></div></div>
+      <button id="walkAct" title="посмотреть место">♥</button>
+    </section>
+
     <!-- ==== календарь ==== -->
     <section id="view-calendar" class="view">
       <div class="paper">
@@ -456,6 +495,20 @@ button{font-family:inherit;color:inherit}
     <button class="close" id="pickerClose" title="закрыть">✕</button>
     <h3>выбери месяц</h3>
     <div class="picker-grid" id="pickerGrid"></div>
+  </div>
+</div>
+
+<div class="overlay" id="walkOverlay">
+  <div class="note-card">
+    <button class="close" id="walkClose" title="закрыть">✕</button>
+    <div class="note-photo"><img id="walkImg" alt="фотография"></div>
+    <div class="note-text">
+      <p id="walkCap"></p>
+      <p id="walkSign"></p>
+    </div>
+    <button class="note-nav prev" id="walkPrev" title="назад">←</button>
+    <button class="note-nav next" id="walkNext" title="вперёд">→</button>
+    <div class="note-count" id="walkPos"></div>
   </div>
 </div>
 
@@ -537,6 +590,7 @@ function showView(id){
     const isActive = b.dataset.view === id || (id === 'calendar' && +b.dataset.month === curMonth);
     b.classList.toggle('active', isActive);
   });
+  if (id === 'walk') WALK.startWalk(); else WALK.stopWalk();
 }
 function openCalendar(m){ curMonth = m; renderCalendar(); showView('calendar'); }
 
@@ -588,6 +642,7 @@ function openNote(i){
 function closeOverlays(){
   $('#noteOverlay').classList.remove('open');
   $('#pickerOverlay').classList.remove('open');
+  $('#walkOverlay').classList.remove('open');
 }
 
 /* ================= «вместе N мес.» ================= */
@@ -630,6 +685,339 @@ MONTHS.forEach((mn, i) => {
     s.onclick = () => openCalendar(i);
   });
   addSign(2468, 250, 'продолжение<br>следует…');
+})();
+
+/* ================= прогулка: 2D-карта ================= */
+const WALK = (() => {
+  const T = 32, MW = 40, MH = 28;
+  const SOLID = { T:1, H:1, C:1, W:1, L:1, B:1, S:1, r:1 };
+
+  /* --- построение карты --- */
+  const g = [];
+  for (let y = 0; y < MH; y++) g.push(new Array(MW).fill('.'));
+  const set = (x, y, c) => { if (x >= 0 && x < MW && y >= 0 && y < MH) g[y][x] = c; };
+  const rect = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) set(x, y, c); };
+  for (let x = 0; x < MW; x++){ set(x, 0, 'T'); set(x, MH - 1, 'T'); }
+  for (let y = 0; y < MH; y++){ set(0, y, 'T'); set(MW - 1, y, 'T'); }
+  rect(1, 12, 38, 13, 'P');                 // главная дорожка
+  rect(8, 3, 8, 26, 'P'); rect(31, 3, 31, 26, 'P');   // вертикальные дорожки
+  rect(8, 24, 31, 24, 'P');                 // нижняя петля
+  rect(21, 16, 21, 24, 'P');                // мостик -> низ
+  rect(4, 22, 4, 24, 'P'); rect(34, 22, 34, 24, 'P'); // подходы к домику и кофейне
+  rect(17, 10, 25, 15, 'W');                // пруд
+  rect(20, 12, 22, 13, 'b');                // мостик через пруд
+  rect(3, 3, 5, 5, 'H'); rect(33, 3, 35, 5, 'C');     // дома и кофейня
+  rect(3, 18, 5, 20, 'H'); rect(33, 18, 35, 20, 'C');
+  [[2,6],[4,7],[3,9],[12,4],[14,6],[11,8],[16,4],[24,4],[26,7],[34,6],[36,8],[37,10],
+   [2,14],[5,16],[18,20],[27,20],[2,25],[6,26],[12,26],[24,26],[35,26],[37,25]]
+    .forEach(p => set(p[0], p[1], 'T'));
+  [[10,11],[14,14],[27,14],[30,9],[6,22]].forEach(p => set(p[0], p[1], 'L'));
+  [[16,16],[26,16]].forEach(p => set(p[0], p[1], 'B'));
+  set(14, 17, 'S');
+  [[10,16],[11,16],[15,15],[20,17],[22,17],[28,16],[29,16]].forEach(p => set(p[0], p[1], 'f'));
+  [[12,10],[29,21],[9,18]].forEach(p => set(p[0], p[1], 'r'));
+
+  /* --- места на карте --- */
+  const events = [
+    { x: 8,  y: 22, label: 'начало',   m: 1,  text: 'Место, где всё началось: 16 февраля 2026 года — первый разговор и первая прогулка вдвоём.', sign: 'P.S. а потом — каждый день' },
+    { x: 21, y: 12, label: 'мостик',   m: 2,  text: 'Мы перешли этот мостик вместе — и с тех пор ни разу не разошлись по сторонам.', sign: 'P.S. мостик короткий, а мы — нет' },
+    { x: 18, y: 16, label: 'пруд',     m: 4,  text: 'Катались на коньках. Упала три раза — и три раза смеялись.', sign: 'P.S. первый раз — твой' },
+    { x: 16, y: 17, label: 'скамейка', m: 9,  text: 'Наша скамейка: плед, термос и горячий шоколад.', sign: 'P.S. шоколад выпил он' },
+    { x: 30, y: 10, label: 'фонарь',   m: 7,  text: 'Под этим фонарём — 6 августа, наш день. Самая тихая и самая счастливая минута.', sign: 'P.S. фонарь мигнул — как будто поздравлял' },
+    { x: 4,  y: 21, label: 'домик',    m: 0,  text: 'Домик, где варят кофе по утрам и спорят, какой фильм посмотреть.', sign: 'P.S. фильм всегда выбирают вдвоём' },
+    { x: 34, y: 21, label: 'кофейня',  m: 3,  text: 'Наша кофейня: два капучино, булочка и столик у окна.', sign: 'P.S. булочка — тебе, как всегда' },
+    { x: 14, y: 18, label: 'снеговик', m: 11, text: 'Здесь живёт наш снеговик. Обещали ему весну — он всё ещё ждёт.', sign: 'P.S. нос — морковка, сердце — твоё' }
+  ];
+
+  /* --- отрисовка мира --- */
+  const hsh = (x, y) => { let h = (x * 73856093) ^ (y * 19349663); h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 0; };
+  function drawWorld(){
+    const cv = document.createElement('canvas');
+    cv.width = MW * T; cv.height = MH * T;
+    const c = cv.getContext('2d');
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++){
+      const px = x * T, py = y * T, r = hsh(x, y);
+      c.fillStyle = ((x + y) % 2) ? '#f7fbfe' : '#eff6fb';
+      c.fillRect(px, py, T, T);
+      if (r % 5 === 0){ c.fillStyle = '#ffffff'; c.fillRect(px + (r >> 3) % 24 + 2, py + (r >> 7) % 24 + 2, 3, 3); }
+      if (r % 11 === 0){ c.fillStyle = '#dceaf2'; c.fillRect(px + (r >> 5) % 26 + 1, py + (r >> 9) % 26 + 1, 2, 2); }
+      const t = g[y][x];
+      if (t === 'P'){
+        c.fillStyle = '#ead9bd'; c.fillRect(px, py, T, T);
+        if (r % 3 === 0){ c.fillStyle = '#dfc9a4'; c.fillRect(px + (r >> 4) % 20 + 4, py + (r >> 6) % 20 + 4, 4, 3); }
+        c.fillStyle = '#d3c19d';
+        const up = y > 0 ? g[y-1][x] : 'T', dn = y < MH-1 ? g[y+1][x] : 'T', lf = x > 0 ? g[y][x-1] : 'T', rt = x < MW-1 ? g[y][x+1] : 'T';
+        if (up !== 'P' && up !== 'b') c.fillRect(px, py, T, 2);
+        if (dn !== 'P' && dn !== 'b') c.fillRect(px, py + T - 2, T, 2);
+        if (lf !== 'P' && lf !== 'b') c.fillRect(px, py, 2, T);
+        if (rt !== 'P' && rt !== 'b') c.fillRect(px + T - 2, py, 2, T);
+      } else if (t === 'W'){
+        c.fillStyle = '#cfe6f2'; c.fillRect(px, py, T, T);
+        if (r % 4 === 0){
+          c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1.5;
+          c.beginPath(); c.moveTo(px + 5 + (r>>3)%8, py + 6 + (r>>5)%8); c.lineTo(px + 20 + (r>>4)%6, py + 18 + (r>>6)%6); c.stroke();
+        }
+        c.fillStyle = '#ffffff';
+        const up = y > 0 ? g[y-1][x] : 'T', dn = y < MH-1 ? g[y+1][x] : 'T', lf = x > 0 ? g[y][x-1] : 'T', rt = x < MW-1 ? g[y][x+1] : 'T';
+        if (up !== 'W' && up !== 'b') c.fillRect(px, py, T, 3);
+        if (dn !== 'W' && dn !== 'b') c.fillRect(px, py + T - 3, T, 3);
+        if (lf !== 'W' && lf !== 'b') c.fillRect(px, py, 3, T);
+        if (rt !== 'W' && rt !== 'b') c.fillRect(px + T - 3, py, 3, T);
+      } else if (t === 'b'){
+        c.fillStyle = '#caa06a'; c.fillRect(px, py, T, T);
+        c.fillStyle = '#a8763e';
+        for (let i = 0; i < 4; i++) c.fillRect(px, py + i * 8 + 2, T, 2);
+        c.fillStyle = '#7a5230'; c.fillRect(px, py, 2, T); c.fillRect(px + T - 2, py, 2, T);
+      }
+    }
+    /* вторым проходом — объекты */
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++){
+      const px = x * T, py = y * T, t = g[y][x];
+      if (t === 'T'){
+        c.fillStyle = '#7a5230'; c.fillRect(px + 13, py + 20, 6, 10);
+        const tri = (apexY, baseY, half, col) => {
+          c.fillStyle = col; c.beginPath();
+          c.moveTo(px + 16, py + apexY); c.lineTo(px + 16 - half, py + baseY); c.lineTo(px + 16 + half, py + baseY);
+          c.closePath(); c.fill();
+        };
+        tri(-4, 14, 11, '#1d6b4f'); tri(2, 22, 13, '#25795a'); tri(9, 30, 15, '#2e8b6a');
+        c.fillStyle = '#ffffff';
+        c.fillRect(px + 12, py + 12, 8, 2); c.fillRect(px + 8, py + 20, 6, 2); c.fillRect(px + 18, py + 26, 7, 2);
+      } else if ((t === 'H' || t === 'C') && (x === 3 || x === 33) && (y === 3 || y === 18)){
+        const cafe = t === 'C';
+        c.fillStyle = cafe ? '#eaf0ee' : '#f6ecd8'; c.fillRect(px + 6, py + 34, 84, 58);
+        c.fillStyle = cafe ? '#4f7d9d' : '#c44536';
+        c.beginPath(); c.moveTo(px + 48, py + 2); c.lineTo(px - 2, py + 40); c.lineTo(px + 98, py + 40); c.closePath(); c.fill();
+        c.fillStyle = '#ffffff'; c.fillRect(px + 2, py + 36, 92, 3);
+        if (cafe){
+          for (let i = 0; i < 6; i++){ c.fillStyle = i % 2 ? '#ffffff' : '#d94f4f'; c.fillRect(px + 6 + i * 14, py + 42, 14, 8); }
+          c.fillStyle = '#7a5230'; c.fillRect(px + 30, py + 10, 36, 14);
+          c.fillStyle = '#ffffff'; c.font = '11px Caveat, cursive'; c.textAlign = 'center'; c.fillText('кофе', px + 48, py + 21);
+        }
+        c.fillStyle = '#7a5230'; c.fillRect(px + 40, py + 62, 16, 30);
+        c.fillStyle = '#ffd76a'; c.fillRect(px + 52, py + 76, 3, 3);
+        c.fillStyle = '#bcd9ea';
+        c.fillRect(px + 14, py + 46, 18, 16); c.fillRect(px + 64, py + 46, 18, 16);
+        c.strokeStyle = '#7a5230'; c.lineWidth = 2;
+        c.strokeRect(px + 14, py + 46, 18, 16); c.strokeRect(px + 64, py + 46, 18, 16);
+        c.beginPath(); c.moveTo(px + 23, py + 46); c.lineTo(px + 23, py + 62); c.moveTo(px + 73, py + 46); c.lineTo(px + 73, py + 62); c.stroke();
+      } else if (t === 'L'){
+        const gr = c.createRadialGradient(px + 16, py + 7, 2, px + 16, py + 7, 16);
+        gr.addColorStop(0, 'rgba(255,215,106,.55)'); gr.addColorStop(1, 'rgba(255,215,106,0)');
+        c.fillStyle = gr; c.fillRect(px, py - 6, T, T);
+        c.fillStyle = '#4a4a4a'; c.fillRect(px + 14, py + 8, 4, 22); c.fillRect(px + 10, py + 28, 12, 4);
+        c.fillStyle = '#ffd76a'; c.beginPath(); c.arc(px + 16, py + 7, 5, 0, 7); c.fill();
+        c.strokeStyle = '#4a4a4a'; c.lineWidth = 2; c.stroke();
+      } else if (t === 'B'){
+        c.fillStyle = '#a8763e'; c.fillRect(px + 2, py + 14, 28, 6); c.fillRect(px + 2, py + 5, 28, 4);
+        c.fillStyle = '#6b4a2f'; c.fillRect(px + 4, py + 20, 4, 8); c.fillRect(px + 24, py + 20, 4, 8);
+      } else if (t === 'S'){
+        c.fillStyle = '#ffffff'; c.strokeStyle = '#d8e2ea'; c.lineWidth = 2;
+        c.beginPath(); c.arc(px + 16, py + 22, 9, 0, 7); c.fill(); c.stroke();
+        c.beginPath(); c.arc(px + 16, py + 10, 6, 0, 7); c.fill(); c.stroke();
+        c.fillStyle = '#2b2b2b'; c.fillRect(px + 13, py + 8, 2, 2); c.fillRect(px + 17, py + 8, 2, 2);
+        c.fillStyle = '#e67e22'; c.beginPath(); c.moveTo(px + 16, py + 11); c.lineTo(px + 22, py + 12); c.lineTo(px + 16, py + 13); c.closePath(); c.fill();
+        c.fillStyle = '#d94f4f'; c.fillRect(px + 10, py + 15, 12, 3);
+      } else if (t === 'f'){
+        c.fillStyle = '#3a7457'; c.fillRect(px + 15, py + 18, 2, 8);
+        c.fillStyle = '#e77fa3';
+        c.beginPath(); c.arc(px + 12, py + 15, 3, 0, 7); c.arc(px + 20, py + 15, 3, 0, 7); c.arc(px + 16, py + 11, 3, 0, 7); c.fill();
+        c.fillStyle = '#ffd76a'; c.beginPath(); c.arc(px + 16, py + 15, 2.5, 0, 7); c.fill();
+      } else if (t === 'r'){
+        c.fillStyle = '#b9c0c6'; c.beginPath(); c.ellipse(px + 16, py + 22, 10, 6, 0, 0, 7); c.fill();
+        c.fillStyle = '#ffffff'; c.beginPath(); c.ellipse(px + 15, py + 18, 7, 3, 0, 0, 7); c.fill();
+      }
+    }
+    return cv;
+  }
+
+  /* --- персонаж --- */
+  function drawPlayer(c, x, y, dir, frame, moving){
+    const bob = moving && frame ? 1 : 0;
+    c.save(); c.translate(Math.round(x), Math.round(y) + bob);
+    c.fillStyle = 'rgba(43,43,43,.18)';
+    c.beginPath(); c.ellipse(0, 11, 9, 3.5, 0, 0, 7); c.fill();
+    c.fillStyle = '#3f3a36';
+    if (moving && frame){ c.fillRect(-6, 4, 5, 7); c.fillRect(1, 2, 5, 7); }
+    else { c.fillRect(-6, 3, 5, 8); c.fillRect(1, 3, 5, 8); }
+    c.fillStyle = '#e26d8f'; c.fillRect(-7, -6, 14, 11);
+    c.fillRect(-9, -5, 2, 7); c.fillRect(7, -5, 2, 7);
+    c.fillStyle = '#d94f4f'; c.fillRect(-7, -8, 14, 3);
+    c.fillStyle = '#f2c9a0'; c.fillRect(-5, -16, 10, 9);
+    c.fillStyle = '#6b4a2f'; c.fillRect(-6, -18, 12, 4);
+    if (dir === 'up') c.fillRect(-6, -18, 12, 9);
+    else { c.fillRect(-6, -18, 2, 9); c.fillRect(4, -18, 2, 9); }
+    c.fillStyle = '#2b2b2b';
+    if (dir === 'down'){ c.fillRect(-3, -12, 2, 2); c.fillRect(1, -12, 2, 2); }
+    else if (dir !== 'up') c.fillRect(dir === 'left' ? -3 : 1, -12, 2, 2);
+    c.restore();
+  }
+  function drawHeart(c, x, y, s, fill){
+    c.save(); c.translate(x, y); c.scale(s, s);
+    c.beginPath(); c.moveTo(0, 3);
+    c.bezierCurveTo(-6, -3, -3, -8, 0, -4);
+    c.bezierCurveTo(3, -8, 6, -3, 0, 3);
+    c.closePath();
+    c.fillStyle = fill; c.fill();
+    c.lineWidth = 1.2; c.strokeStyle = 'rgba(255,255,255,.9)'; c.stroke();
+    c.restore();
+  }
+  function roundRect(c, x, y, w, h, r){
+    c.beginPath(); c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+  }
+
+  /* --- состояние и цикл --- */
+  let cv, ctx, world = null, raf = null, last = 0;
+  const player = { x: 8 * T + T / 2, y: 25 * T + T / 2, dir: 'down', moving: false, anim: 0, init: false };
+  const keys = {};
+  const joy = { x: 0, y: 0, on: false };
+  const MOVE = { ArrowUp:'up', KeyW:'up', ArrowDown:'down', KeyS:'down', ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right' };
+  let visited = new Set();
+  try { visited = new Set(JSON.parse(localStorage.getItem('nashGodWalk') || '[]')); } catch (e) {}
+  const saveVisited = () => { try { localStorage.setItem('nashGodWalk', JSON.stringify([...visited])); } catch (e) {} };
+  const isTouch = () => matchMedia('(pointer:coarse)').matches;
+  const solidAt = (px, py) => {
+    const row = g[Math.floor(py / T)];
+    const t = row ? row[Math.floor(px / T)] : null;
+    return !t || !!SOLID[t];
+  };
+  function tryMove(dx, dy){
+    const nx = player.x + dx, ny = player.y + dy;
+    if (solidAt(nx - 7, ny - 4) || solidAt(nx + 7, ny - 4) || solidAt(nx - 7, ny + 8) || solidAt(nx + 7, ny + 8)) return;
+    player.x = nx; player.y = ny;
+  }
+  function nearestEvent(){
+    let best = -1, bd = 46;
+    events.forEach((ev, i) => {
+      const d = Math.hypot(player.x - (ev.x * T + T / 2), player.y - (ev.y * T + T / 2));
+      if (d < bd){ bd = d; best = i; }
+    });
+    return best;
+  }
+  function updateCount(){ $('#walkCount').textContent = '♥ ' + visited.size + ' / ' + events.length; }
+  function sizeCanvas(){
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(cv.clientWidth * dpr);
+    cv.height = Math.round(cv.clientHeight * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function render(t){
+    const vw = cv.clientWidth, vh = cv.clientHeight;
+    let camx = player.x - vw / 2, camy = player.y - vh / 2;
+    camx = MW * T <= vw ? (MW * T - vw) / 2 : Math.max(0, Math.min(MW * T - vw, camx));
+    camy = MH * T <= vh ? (MH * T - vh) / 2 : Math.max(0, Math.min(MH * T - vh, camy));
+    ctx.fillStyle = '#dfeaf2'; ctx.fillRect(0, 0, vw, vh);
+    ctx.save(); ctx.translate(-Math.round(camx), -Math.round(camy));
+    ctx.drawImage(world, 0, 0);
+    events.forEach((ev, i) => {
+      const cx = ev.x * T + T / 2, cy = ev.y * T + T / 2;
+      const bob = Math.sin(t / 300 + i * 1.3) * 3;
+      const seen = visited.has(i);
+      drawHeart(ctx, cx, cy - 6 + bob, seen ? 0.8 : 1.15, seen ? '#cfc8ba' : '#e0455a');
+      ctx.font = '15px Caveat, cursive'; ctx.textAlign = 'center';
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,.85)';
+      ctx.strokeText(ev.label, cx, cy - 20 + bob);
+      ctx.fillStyle = '#5b5344'; ctx.fillText(ev.label, cx, cy - 20 + bob);
+    });
+    const near = nearestEvent();
+    if (near >= 0 && !$('#walkOverlay').classList.contains('open')){
+      const msg = (isTouch() ? '♥' : 'E') + ' · ' + events[near].label;
+      ctx.font = '10px "Press Start 2P", monospace';
+      const w = ctx.measureText(msg).width + 18;
+      const bx = player.x - w / 2, by = player.y - 44;
+      ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 2;
+      roundRect(ctx, bx, by, w, 22, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#2b2b2b'; ctx.textAlign = 'center';
+      ctx.fillText(msg, player.x, by + 15);
+    }
+    drawPlayer(ctx, player.x, player.y, player.dir, Math.floor(player.anim / 140) % 2, player.moving);
+    ctx.restore();
+  }
+  function loop(t){
+    raf = requestAnimationFrame(loop);
+    const dt = Math.min(50, t - last); last = t;
+    const overlayOpen = $('#walkOverlay').classList.contains('open');
+    let ix = 0, iy = 0;
+    if (!overlayOpen){
+      if (keys.up) iy -= 1; if (keys.down) iy += 1;
+      if (keys.left) ix -= 1; if (keys.right) ix += 1;
+      if (joy.on){ ix += joy.x; iy += joy.y; }
+    }
+    const len = Math.hypot(ix, iy);
+    player.moving = len > 0.01;
+    if (player.moving){
+      ix /= len; iy /= len;
+      const sp = 0.12 * dt;
+      tryMove(ix * sp, 0); tryMove(0, iy * sp);
+      if (Math.abs(ix) > Math.abs(iy)) player.dir = ix < 0 ? 'left' : 'right';
+      else player.dir = iy < 0 ? 'up' : 'down';
+      player.anim += dt;
+    } else player.anim = 0;
+    render(t);
+  }
+
+  /* --- диалог места --- */
+  let curEv = 0;
+  function openWalkEvent(i){
+    curEv = i;
+    const ev = events[i];
+    $('#walkImg').src = ev.img || photoURI(i + 2);
+    $('#walkCap').textContent = ev.text;
+    $('#walkSign').textContent = ev.sign;
+    $('#walkPos').textContent = 'место ' + (i + 1) + ' / ' + events.length + ' · ' + MONTHS[ev.m].toLowerCase();
+    if (!visited.has(i)){ visited.add(i); saveVisited(); updateCount(); }
+    $('#walkOverlay').classList.add('open');
+  }
+  function interact(){ const i = nearestEvent(); if (i >= 0) openWalkEvent(i); }
+
+  /* --- ввод --- */
+  addEventListener('keydown', e => {
+    if (!$('#view-walk').classList.contains('active')) return;
+    if ($('#walkOverlay').classList.contains('open')) return;
+    if (MOVE[e.code]){
+      e.preventDefault(); keys[MOVE[e.code]] = true;
+    } else if (e.code === 'Space' || e.code === 'KeyE' || e.code === 'Enter'){
+      e.preventDefault(); if (!e.repeat) interact();
+    }
+  });
+  addEventListener('keyup', e => { if (MOVE[e.code]) keys[MOVE[e.code]] = false; });
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; joy.on = false; joy.x = joy.y = 0; });
+  const joyEl = $('#walkJoy'), stickEl = $('#walkStick');
+  function joyMove(e){
+    const r = joyEl.getBoundingClientRect();
+    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const len = Math.hypot(dx, dy) || 1, max = r.width / 2 - 8;
+    if (len > max){ dx = dx / len * max; dy = dy / len * max; }
+    joy.x = dx / max; joy.y = dy / max; joy.on = true;
+    stickEl.style.transform = 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px))';
+    e.preventDefault();
+  }
+  joyEl.addEventListener('pointerdown', e => { try { joyEl.setPointerCapture(e.pointerId); } catch (err) {} joyMove(e); });
+  joyEl.addEventListener('pointermove', e => { if (joy.on) joyMove(e); });
+  const joyEnd = () => { joy.on = false; joy.x = joy.y = 0; stickEl.style.transform = 'translate(-50%,-50%)'; };
+  joyEl.addEventListener('pointerup', joyEnd);
+  joyEl.addEventListener('pointercancel', joyEnd);
+  $('#walkAct').addEventListener('click', interact);
+
+  /* --- запуск/остановка --- */
+  function startWalk(){
+    cv = $('#walkCanvas'); ctx = cv.getContext('2d');
+    if (!world) world = drawWorld();
+    if (isTouch()) $('#walkHint').textContent = 'джойстик — идти · ♥ — смотреть';
+    sizeCanvas(); updateCount();
+    last = performance.now();
+    if (!raf) raf = requestAnimationFrame(loop);
+  }
+  function stopWalk(){ if (raf){ cancelAnimationFrame(raf); raf = null; } }
+  addEventListener('resize', () => { if (raf && cv) sizeCanvas(); });
+  $('#walkClose').addEventListener('click', closeOverlays);
+  $('#walkPrev').addEventListener('click', e => { e.stopPropagation(); openWalkEvent((curEv + events.length - 1) % events.length); });
+  $('#walkNext').addEventListener('click', e => { e.stopPropagation(); openWalkEvent((curEv + 1) % events.length); });
+  $('#walkOverlay').addEventListener('click', e => { if (e.target.id === 'walkOverlay') closeOverlays(); });
+
+  return { startWalk, stopWalk, events, player };
 })();
 
 /* ================= обработчики ================= */
